@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Space Shooting Game</title>
+<style>
+  /* Reset and base */
+  * {
+    box-sizing: border-box;
+  }
+  body {
+    margin: 0;
+    background: radial-gradient(ellipse at center, #000014 0%, #000000 100%);
+    color: #fff;
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    overflow: hidden;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    user-select: none;
+  }
+  h1 {
+    margin: 16px 0 8px;
+    font-weight: 700;
+    text-shadow: 0 0 8px #0099ff;
+  }
+  #gameContainer {
+    position: relative;
+    width: 360px;
+    height: 600px;
+    background: linear-gradient(#02111f, #000000);
+    border: 2px solid #0077ff;
+    border-radius: 15px;
+    overflow: hidden;
+  }
+  #scoreBoard {
+    margin: 10px 0;
+    font-size: 18px;
+    letter-spacing: 1.2px;
+  }
+  #gameCanvas {
+    display: block;
+    background: radial-gradient(ellipse at center, #0a1a2a 0%, #000000 90%);
+    border-radius: 15px;
+  }
+  #gameOverScreen {
+    position: absolute;
+    width: 100%;
+    height: 100%;
+    background: rgba(0,0,0,0.9);
+    color: #ff5555;
+    font-size: 28px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    visibility: hidden;
+    text-shadow: 0 0 12px #ff5555;
+    padding: 20px;
+  }
+  #gameOverScreen button {
+    margin-top: 20px;
+    background-color: #0077ff;
+    border: none;
+    border-radius: 12px;
+    color: white;
+    font-size: 20px;
+    padding: 10px 24px;
+    cursor: pointer;
+    transition: background-color 0.3s ease;
+  }
+  #gameOverScreen button:hover {
+    background-color: #0055cc;
+  }
+</style>
+</head>
+<body>
+  <h1>Space Shooting Game</h1>
+  <div id="scoreBoard">Score: 0</div>
+  <div id="gameContainer">
+    <canvas id="gameCanvas" width="360" height="600"></canvas>
+    <div id="gameOverScreen">
+      <div>Game Over!</div>
+      <div id="finalScore"></div>
+      <button id="restartBtn">Restart</button>
+    </div>
+  </div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('gameCanvas');
+  const ctx = canvas.getContext('2d');
+  const width = canvas.width;
+  const height = canvas.height;
+
+  const scoreBoard = document.getElementById('scoreBoard');
+  const gameOverScreen = document.getElementById('gameOverScreen');
+  const finalScoreDisplay = document.getElementById('finalScore');
+  const restartBtn = document.getElementById('restartBtn');
+
+  // Game settings
+  const playerWidth = 40;
+  const playerHeight = 30;
+  const playerSpeed = 5;
+  const bulletSpeed = 8;
+  const enemySpeedStart = 1;
+  const enemySpawnIntervalStart = 2000; // milliseconds
+  const maxEnemies = 6;
+  const bulletWidth = 4;
+  const bulletHeight = 10;
+  const enemyWidth = 30;
+  const enemyHeight = 24;
+
+  // Game state
+  let score = 0;
+  let keys = {};
+  let bullets = [];
+  let enemies = [];
+  let gameOver = false;
+  let lastEnemySpawn = 0;
+  let enemySpeed = enemySpeedStart;
+  let enemySpawnInterval = enemySpawnIntervalStart;
+  let animationId = null;
+
+  // Player object
+  const player = {
+    x: width / 2 - playerWidth / 2,
+    y: height - playerHeight - 20,
+    width: playerWidth,
+    height: playerHeight,
+    color: '#00aaff',
+    cooldown: 0
+  };
+
+  // Functions to draw the objects
+  function drawPlayer() {
+    ctx.save();
+    ctx.fillStyle = player.color;
+    // Draw the spaceship with a simple triangular shape
+    ctx.beginPath();
+    ctx.moveTo(player.x, player.y + player.height);
+    ctx.lineTo(player.x + player.width / 2, player.y);
+    ctx.lineTo(player.x + player.width, player.y + player.height);
+    ctx.closePath();
+    ctx.fill();
+
+    // Add flame effect when moving/shooting
+    if (keys.ArrowDown || keys.s || keys.Space || keys.space) {
+      const flameHeight = 12;
+      ctx.fillStyle = '#ffaa00';
+      ctx.beginPath();
+      ctx.moveTo(player.x + player.width / 4, player.y + player.height);
+      ctx.lineTo(player.x + player.width / 2, player.y + player.height + flameHeight);
+      ctx.lineTo(player.x + player.width * 3 / 4, player.y + player.height);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawBullet(bullet) {
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(bullet.x, bullet.y, bulletWidth, bulletHeight);
+  }
+
+  function drawEnemy(enemy) {
+    ctx.save();
+    // Draw enemy as a retro alien ship shape with color
+    ctx.fillStyle = enemy.color;
+    ctx.beginPath();
+    ctx.ellipse(enemy.x + enemy.width / 2, enemy.y + enemy.height / 2, enemy.width / 2, enemy.height / 2, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Draw eyes
+    ctx.fillStyle = '#000000';
+    ctx.beginPath();
+    ctx.arc(enemy.x + enemy.width * 0.3, enemy.y + enemy.height * 0.35, enemy.width * 0.1, 0, Math.PI * 2);
+    ctx.arc(enemy.x + enemy.width * 0.7, enemy.y + enemy.height * 0.35, enemy.width * 0.1, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Draw small antenna
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(enemy.x + enemy.width / 2, enemy.y);
+    ctx.lineTo(enemy.x + enemy.width / 2, enemy.y - 8);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(enemy.x + enemy.width / 2, enemy.y - 10, 3, 0, Math.PI * 2);
+    ctx.fillStyle = '#00ccff';
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  // Input handling
+  window.addEventListener('keydown', (e) => {
+    keys[e.key] = true;
+
+    // Prevent page scroll on space bar
+    if (e.key === ' ' || e.key === 'Spacebar') {
+      e.preventDefault();
+    }
+  });
+
+  window.addEventListener('keyup', (e) => {
+    keys[e.key] = false;
+  });
+
+  // Spawn a new enemy at random position at the top
+  function spawnEnemy() {
+    const x = Math.random() * (width - enemyWidth);
+    const color = `hsl(${Math.floor(Math.random() * 360)}, 70%, 60%)`;
+    enemies.push({
+      x,
+      y: -enemyHeight,
+      width: enemyWidth,
+      height: enemyHeight,
+      color,
+    });
+  }
+
+  // Check rectangle collision helper
+  function isColliding(rect1, rect2) {
+    return !(
+      rect1.x > rect2.x + rect2.width ||
+      rect1.x + rect1.width < rect2.x ||
+      rect1.y > rect2.y + rect2.height ||
+      rect1.y + rect1.height < rect2.y
+    );
+  }
+
+  // Game loop
+  function update(delta) {
+    if (gameOver) return;
+
+    // Move player
+    if (keys.ArrowLeft || keys.a) {
+      player.x -= playerSpeed;
+      if (player.x < 0) player.x = 0;
+    }
+    if (keys.ArrowRight || keys.d) {
+      player.x += playerSpeed;
+      if (player.x + player.width > width) player.x = width - player.width;
+    }
+
+    // Handle shooting - spacebar or " " key
+    if ((keys.Space || keys[' ']) && player.cooldown <= 0) {
+      bullets.push({
+        x: player.x + player.width / 2 - bulletWidth / 2,
+        y: player.y - bulletHeight,
+        width: bulletWidth,
+        height: bulletHeight,
+        color: '#fff'
+      });
+      player.cooldown = 15; // cooldown frames between shots
+    } else if (player.cooldown > 0) {
+      player.cooldown -= 1;
+    }
+
+    // Update bullets
+    bullets = bullets.filter(bullet => bullet.y + bullet.height > 0);
+    bullets.forEach(bullet => bullet.y -= bulletSpeed);
+
+    // Spawn enemies on interval with limit
+    if (performance.now() - lastEnemySpawn > enemySpawnInterval && enemies.length < maxEnemies) {
+      spawnEnemy();
+      lastEnemySpawn = performance.now();
+    }
+
+    // Update enemies position
+    enemies.forEach(enemy => {
+      enemy.y += enemySpeed;
+    });
+
+    // Check collisions: bullets vs enemies
+    bullets.forEach((bullet, bIndex) => {
+      enemies.forEach((enemy, eIndex) => {
+        if (isColliding(bullet, enemy)) {
+          // remove bullet and enemy, increase score
+          bullets.splice(bIndex, 1);
+          enemies.splice(eIndex, 1);
+          score += 10;
+          // Increase difficulty slightly every 50 score
+          if (score % 50 === 0) {
+            enemySpeed += 0.2;
+            enemySpawnInterval = Math.max(500, enemySpawnInterval - 100);
+          }
+        }
+      });
+    });
+
+    // Check collisions: enemies vs player or enemies reach bottom
+    enemies.forEach(enemy => {
+      if (isColliding(enemy, player) || enemy.y + enemy.height >= height) {
+        endGame();
+      }
+    });
+  }
+
+  function draw() {
+    // Clear canvas
+    ctx.clearRect(0, 0, width, height);
+
+    // Draw player
+    drawPlayer();
+
+    // Draw bullets
+    bullets.forEach(drawBullet);
+
+    // Draw enemies
+    enemies.forEach(drawEnemy);
+  }
+
+  function gameLoop(timestamp) {
+    if (!lastTime) lastTime = timestamp;
+    const delta = timestamp - lastTime;
+    lastTime = timestamp;
+
+    update(delta);
+    draw();
+    if (!gameOver) {
+      animationId = requestAnimationFrame(gameLoop);
+    }
+  }
+
+  function endGame() {
+    gameOver = true;
+    cancelAnimationFrame(animationId);
+    finalScoreDisplay.textContent = `Final Score: ${score}`;
+    gameOverScreen.style.visibility = 'visible';
+  }
+
+  function resetGame() {
+    score = 0;
+    bullets = [];
+    enemies = [];
+    player.x = width / 2 - playerWidth / 2;
+    enemySpeed = enemySpeedStart;
+    enemySpawnInterval = enemySpawnIntervalStart;
+    gameOver = false;
+    gameOverScreen.style.visibility = 'hidden';
+    lastEnemySpawn = performance.now();
+    lastTime = 0;
+    scoreBoard.textContent = `Score: 0`;
+    animationId = requestAnimationFrame(gameLoop);
+  }
+
+  // Update score every frame for display
+  function updateScore() {
+    if (!gameOver) {
+      scoreBoard.textContent = `Score: ${score}`;
+      requestAnimationFrame(updateScore);
+    }
+  }
+
+  // Start the game
+  let lastTime = 0;
+  lastEnemySpawn = performance.now();
+  animationId = requestAnimationFrame(gameLoop);
+  requestAnimationFrame(updateScore);
+
+  restartBtn.addEventListener('click', () => {
+    resetGame();
+  });
+})();
+</script>
+</body>
+</html>
+
